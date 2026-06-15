@@ -17,6 +17,7 @@ from scripts.pmxt_utils import pmxt_hour_url
 from scripts.storage import atomic_write_json, catalog_path, normalized_path
 from scripts.time_utils import iso_z, parse_utc
 from scripts.validate_backfill import validate
+from scripts.gbm_research import DEFAULT_LOOKBACK_WINDOWS_SECONDS
 
 
 def latest_completed_pmxt_hour() -> datetime:
@@ -44,6 +45,37 @@ def _dataset_rows(path: Path) -> int:
     for file in files:
         total += len(pd.read_parquet(file))
     return total
+
+
+def _max_parquet_timestamp(path: Path, column: str) -> pd.Timestamp | None:
+    files = sorted(path.glob("**/*.parquet"))
+    if not files:
+        return None
+    values = []
+    for file in files:
+        frame = pd.read_parquet(file, columns=[column])
+        if frame.empty:
+            continue
+        timestamps = pd.to_datetime(frame[column], utc=True, errors="coerce").dropna()
+        if not timestamps.empty:
+            values.append(timestamps.max())
+    return max(values) if values else None
+
+
+def binance_missing_start(
+    required_start: datetime,
+    end: datetime,
+    *,
+    existing_end: pd.Timestamp | None,
+    force: bool,
+) -> datetime | None:
+    if force or existing_end is None:
+        return required_start
+    required_last_second = pd.Timestamp(end) - pd.Timedelta(seconds=1)
+    existing_end = pd.Timestamp(existing_end)
+    if existing_end >= required_last_second:
+        return None
+    return max(required_start, (existing_end + pd.Timedelta(seconds=1)).to_pydatetime())
 
 
 def write_report(start: datetime, end: datetime, elapsed_seconds: float, exit_code: int) -> None:
@@ -106,13 +138,14 @@ def main() -> int:
 
     start = parse_utc(args.start)
     end = latest_completed_pmxt_hour() if args.end == "latest" else parse_utc(args.end)
-    binance_start = start - timedelta(seconds=300)
+    required_binance_start = start - timedelta(seconds=max(DEFAULT_LOOKBACK_WINDOWS_SECONDS))
+    existing_btc_end = _max_parquet_timestamp(normalized_path() / "btc_bars_1s", "timestamp")
+    binance_start = binance_missing_start(required_binance_start, end, existing_end=existing_btc_end, force=args.force)
     started = time.monotonic()
     force_args = ["--force"] if args.force else []
     force_hour_args = ["--force-hour"] if args.force else []
     commands = [
         [sys.executable, "scripts/discover_contracts.py", "--start", iso_z(start), "--end", iso_z(end), *force_args],
-        [sys.executable, "scripts/fetch_binance_rest.py", "--start", iso_z(binance_start), "--end", iso_z(end), *force_args],
         [
             sys.executable,
             "scripts/extract_pmxt_history.py",
@@ -126,6 +159,10 @@ def main() -> int:
         ],
         [sys.executable, "scripts/validate_backfill.py", "--start", iso_z(start), "--end", iso_z(end)],
     ]
+    if binance_start is None:
+        print(f"[skip] Binance already covers required range through {iso_z(end)}")
+    else:
+        commands.insert(1, [sys.executable, "scripts/fetch_binance_rest.py", "--start", iso_z(binance_start), "--end", iso_z(end), *force_args])
     exit_code = 0
     for command in commands:
         code = _run(command)

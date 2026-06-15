@@ -25,12 +25,14 @@ def test_normalize_contract_maps_up_down_tokens() -> None:
         "question": "Bitcoin Up or Down - April 13, 7:00PM UTC",
         "outcomes": '["Up","Down"]',
         "clobTokenIds": '["111","222"]',
+        "outcomePrices": '["1","0"]',
         "startDate": "2026-04-13T19:00:00Z",
         "endDate": "2026-04-13T19:05:00Z",
     }
     row = normalize_contract(market, raw_gamma_path="data/raw/gamma/x.json")
     assert row["yes_token_id"] == "111"
     assert row["no_token_id"] == "222"
+    assert row["polymarket_realized_up"] is True
     assert row["condition_id"] == "0xabc"
     assert row["market_slug"] == "btc-updown-5m-1776106800"
     assert row["start_ts"] == "2026-04-13T19:00:00Z"

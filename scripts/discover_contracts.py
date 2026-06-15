@@ -43,6 +43,24 @@ def _first_present(payload: dict[str, Any], keys: list[str]) -> Any:
     return None
 
 
+def _resolved_up_from_outcome_prices(outcomes: list[Any], outcome_prices: Any) -> bool | None:
+    prices = _jsonish(outcome_prices)
+    if not isinstance(prices, list) or len(prices) != len(outcomes):
+        return None
+    labels = [str(item).strip().lower() for item in outcomes]
+    numeric_prices = pd.to_numeric(pd.Series(prices), errors="coerce")
+    if numeric_prices.isna().any() or not ((numeric_prices == 0) | (numeric_prices == 1)).all():
+        return None
+    winners = [labels[index] for index, price in enumerate(numeric_prices) if price == 1]
+    if len(winners) != 1:
+        return None
+    if winners[0] == "up":
+        return True
+    if winners[0] == "down":
+        return False
+    return None
+
+
 def _slug_window(slug: str) -> tuple[str | None, str | None]:
     match = re.fullmatch(r"btc-updown-5m-(\d+)", slug)
     if not match:
@@ -81,6 +99,7 @@ def normalize_contract(market: dict[str, Any], raw_gamma_path: str) -> dict[str,
         "question": _first_present(market, ["question", "title"]) or "",
         "reference_price": _first_present(market, ["referencePrice", "reference_price", "strikePrice"]),
         "resolution_source": _first_present(market, ["resolutionSource", "resolution_source"]) or "",
+        "polymarket_realized_up": _resolved_up_from_outcome_prices(outcomes, _first_present(market, ["outcomePrices"])),
         "raw_gamma_path": raw_gamma_path,
     }
 
