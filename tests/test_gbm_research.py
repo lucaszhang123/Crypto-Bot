@@ -19,6 +19,7 @@ from scripts.gbm_research import (
     compute_probability_metrics,
     ensure_research_data_current,
     format_elapsed,
+    kalshi_fee,
     latest_complete_research_end,
     latest_complete_utc_end,
     load_btc_bars,
@@ -727,6 +728,49 @@ def test_latest_complete_research_end_caps_at_target_when_data_is_current() -> N
     quotes = pd.DataFrame([{"timestamp": target_end - pd.Timedelta(seconds=1), "yes_mid": 0.5, "no_mid": 0.5}])
 
     assert latest_complete_research_end(contracts, btc_bars, quotes, target_end) == target_end
+
+
+def test_kalshi_fee_is_flat_per_contract() -> None:
+    # fee is independent of price
+    assert kalshi_fee(0.10) == kalshi_fee(0.90)
+    assert kalshi_fee(0.50, share_count=2.0) == pytest_approx(0.14, abs=1e-12)
+
+
+def test_kalshi_fee_series_has_same_length_as_input() -> None:
+    prices = pd.Series([0.10, 0.50, 0.90])
+    fees = kalshi_fee(prices)
+    assert isinstance(fees, pd.Series)
+    assert len(fees) == 3
+    assert all(fees == fees.iloc[0])  # all identical
+
+
+def test_simulated_backtest_trades_uses_fee_fn_when_provided() -> None:
+    predictions = pd.DataFrame(
+        [
+            {
+                "timestamp": pd.Timestamp("2026-01-01T00:00:01Z"),
+                "condition_id": "c1",
+                "seconds_to_expiry": 60,
+                "prob_up": 0.70,
+                "prob_down": 0.30,
+                "yes_mid": 0.60,
+                "yes_ask": 0.62,
+                "no_mid": 0.20,
+                "no_ask": 0.22,
+                "realized_up": True,
+            },
+        ]
+    )
+    # With polymarket fee (price-dependent): fee on yes_ask=0.62 is 0.07*0.62*0.38 ≈ 0.016492
+    pm_trades = simulated_backtest_trades(predictions, min_edge=0.05, fee_rate=0.07)
+    # With kalshi flat fee: 0.07 per contract regardless of price
+    k_trades = simulated_backtest_trades(predictions, min_edge=0.05, fee_fn=kalshi_fee)
+
+    pm_fee = pm_trades[pm_trades["side"] == "up"]["fee"].iloc[0]
+    k_fee = k_trades[k_trades["side"] == "up"]["fee"].iloc[0]
+    assert pm_fee == pytest_approx(0.016492, abs=1e-5)
+    assert k_fee == pytest_approx(0.07, abs=1e-12)
+    assert pm_fee != k_fee
 
 
 def sample_panel_inputs() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:

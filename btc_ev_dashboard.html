@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BTC +EV Dashboard v11</title>
+<style>
+:root {
+  --bg:#0a0a0f; --surface:#111118; --border:#242435; --text:#ececf4;
+  --dim:#77778b; --green:#00e5a0; --red:#ff5c77; --yellow:#f5c400;
+  --pm:#7b5cf0; --kalshi:#00c9a7; --mono:ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; padding:24px; }
+header { display:flex; align-items:center; gap:14px; margin-bottom:22px; }
+h1 { font-size:23px; margin:0; }
+.sub { color:var(--dim); font-family:var(--mono); font-size:11px; }
+.live { margin-left:auto; color:var(--green); font-family:var(--mono); font-size:11px; }
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+@media(max-width:800px){ .grid{grid-template-columns:1fr;} }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.card-head { display:flex; justify-content:space-between; align-items:center; padding:14px 16px; border-bottom:1px solid var(--border); }
+.card-title { font-weight:700; }
+.contract { padding:15px 16px; border-bottom:1px solid var(--border); }
+.contract:last-child { border-bottom:none; }
+.title { font-size:13px; margin-bottom:10px; }
+.odds { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.odd { border:1px solid var(--border); border-radius:8px; padding:12px; }
+.odd .label { font-size:10px; color:var(--dim); letter-spacing:.08em; }
+.odd .value { font:700 25px var(--mono); margin-top:4px; }
+.yes .value { color:var(--green); }
+.no .value { color:var(--red); }
+.meta { display:flex; flex-wrap:wrap; gap:10px 16px; color:var(--dim); font:11px var(--mono); margin-top:11px; }
+a { color:#8ebcff; text-decoration:none; }
+.error { background:rgba(255,92,119,.08); border:1px solid rgba(255,92,119,.35); color:var(--red); padding:10px 12px; border-radius:8px; margin-bottom:16px; font:12px var(--mono); }
+.empty { padding:30px; text-align:center; color:var(--dim); }
+.updated { margin-top:16px; color:var(--dim); font:11px var(--mono); }
+
+.target-box {
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(245,196,0,0.045);
+}
+.target-label {
+  color: var(--dim);
+  font-size: 10px;
+  letter-spacing: .10em;
+  text-transform: uppercase;
+  margin-bottom: 5px;
+}
+.target-value {
+  color: var(--yellow);
+  font: 700 24px var(--mono);
+}
+.target-note {
+  margin-top: 5px;
+  color: var(--dim);
+  font: 10px var(--mono);
+}
+
+
+.model-summary {
+  margin-bottom:16px; padding:14px 16px; background:var(--surface);
+  border:1px solid var(--border); border-radius:10px;
+  display:flex; gap:18px; flex-wrap:wrap; font:11px var(--mono); color:var(--dim);
+}
+.ev-box {
+  margin-top:12px; padding:12px; border:1px solid var(--border);
+  border-radius:9px; background:rgba(255,255,255,.018);
+}
+.ev-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:9px; }
+.ev-cell { padding:9px; border:1px solid var(--border); border-radius:7px; }
+.ev-label { font:10px var(--mono); color:var(--dim); }
+.ev-value { font:700 16px var(--mono); margin-top:3px; }
+.signal { margin-top:10px; padding:9px 12px; border-radius:7px; font:700 13px var(--mono); }
+.signal.yes,.signal.no { color:var(--green); background:rgba(0,229,160,.08); border:1px solid rgba(0,229,160,.3); }
+.signal.pass { color:var(--dim); background:rgba(255,255,255,.03); border:1px solid var(--border); }
+
+
+.warning {
+  background:rgba(245,196,0,.07);
+  border:1px solid rgba(245,196,0,.3);
+  color:var(--yellow);
+  padding:10px 12px;
+  border-radius:8px;
+  margin-bottom:12px;
+  font:11px var(--mono);
+}
+
+
+.after-fee {
+  margin-top:6px;
+  color:var(--dim);
+  font:10px var(--mono);
+}
+
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="sub">BTC · MARKET DISCOVERY</div>
+    <h1>BTC +EV Dashboard</h1>
+  </div>
+  <div class="live">● LIVE</div>
+</header>
+
+<div id="errors"></div>
+<div class="model-summary" id="model-summary">Loading probability model…</div>
+
+<div class="grid">
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title" style="color:var(--pm)">Polymarket</div>
+      <div class="sub">BTC 5 minute</div>
+    </div>
+    <div id="polymarket"><div class="empty">Loading…</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title" style="color:var(--kalshi)">Kalshi</div>
+      <div class="sub">BTC 15 minute</div>
+    </div>
+    <div id="kalshi"><div class="empty">Loading…</div></div>
+  </section>
+</div>
+
+<div class="updated" id="updated">—</div>
+
+<script>
+const money = v => v == null ? '—' : '$' + Number(v).toLocaleString('en-US', {maximumFractionDigits:2});
+const cents = (v, venue) => {
+  if (v == null) return '—';
+  const decimals = venue === 'kalshi' ? 1 : 0;
+  return (Number(v) * 100).toFixed(decimals) + '¢';
+};
+
+function targetHtml(row) {
+  if (row.target_price != null) {
+    return `
+      <div class="target-box">
+        <div class="target-label">Target / Price to Beat</div>
+        <div class="target-value">${money(row.target_price)}</div>
+        <div class="target-note">
+          BTC must finish ${row.venue === 'polymarket' ? 'at or above' : 'above'} this level for YES / UP.
+        </div>
+      </div>`;
+  }
+
+  const note = row.venue === 'polymarket'
+    ? 'Polymarket Gamma does not currently supply the exact opening reference price.'
+    : 'Target price was not returned by the market API.';
+
+  return `
+    <div class="target-box">
+      <div class="target-label">Target / Price to Beat</div>
+      <div class="target-value" style="font-size:16px;color:var(--dim)">Not available</div>
+      <div class="target-note">${note}</div>
+    </div>`;
+}
+
+
+function pct(v) {
+  return v == null ? '—' : (Number(v) * 100).toFixed(1) + '%';
+}
+function edge(v) {
+  if (v == null) return '—';
+  const sign = Number(v) >= 0 ? '+' : '';
+  return sign + (Number(v) * 100).toFixed(1) + '¢';
+}
+function modelHtml(row) {
+  if (!row.model_valid) {
+    return `<div class="ev-box"><div class="ev-label">MODEL</div>
+      <div style="margin-top:5px;color:var(--dim);font:11px var(--mono)">
+        ${row.model_reason || 'Unavailable'}
+      </div></div>`;
+  }
+  const cls = row.decision === 'PASS' ? 'pass' : row.decision.toLowerCase();
+  return `
+    <div class="ev-box">
+      <div class="ev-label">MODEL PROBABILITY & NET EDGE</div>
+      <div class="ev-grid">
+        <div class="ev-cell">
+          <div class="ev-label">YES: P / net edge</div>
+          <div class="ev-value">${pct(row.prob_up)} · ${edge(row.net_edge_up)}</div>
+        </div>
+        <div class="ev-cell">
+          <div class="ev-label">NO: P / net edge</div>
+          <div class="ev-value">${pct(row.prob_down)} · ${edge(row.net_edge_down)}</div>
+        </div>
+      </div>
+      <div class="signal ${cls}">
+        ${row.decision === 'PASS'
+          ? `PASS — no side clears ${(Number(row.min_net_edge)*100).toFixed(1)}¢`
+          : `MODEL SIGNAL: BUY ${row.decision}`}
+      </div>
+      <div style="margin-top:9px;color:var(--dim);font:10px var(--mono);line-height:1.6">
+        BTC used: ${money(row.model_btc_price)} ·
+        BTC age: ${row.btc_age_seconds == null ? '—' : Number(row.btc_age_seconds).toFixed(1)+'s'} ·
+        ${row.venue === 'kalshi' ? 'Kalshi' : 'Polymarket'} age: ${row.quote_age_seconds == null ? '—' : Number(row.quote_age_seconds).toFixed(1)+'s'} ·
+        skew: ${row.timestamp_skew_seconds == null ? '—' : Number(row.timestamp_skew_seconds).toFixed(1)+'s'}<br>
+        YES fee: ${row.fee_up_per_contract == null ? '—' : '$'+Number(row.fee_up_per_contract).toFixed(2)} ·
+        NO fee: ${row.fee_down_per_contract == null ? '—' : '$'+Number(row.fee_down_per_contract).toFixed(2)} ·
+        ${row.fee_contracts || 1} contract · multiplier ${row.fee_multiplier == null ? '—' : row.fee_multiplier}
+      </div>
+    </div>`;
+}
+
+function contractHtml(row) {
+  return `
+    <div class="contract">
+      <div class="title">${row.title || row.ticker_or_slug || row.contract_id}</div>
+      ${targetHtml(row)}
+      <div class="odds">
+        <div class="odd yes">
+          <div class="label">YES / UP</div>
+          <div class="value">${cents(row.yes_price, row.venue)}</div>
+          ${row.effective_yes_price != null
+            ? `<div class="after-fee">(${cents(row.effective_yes_price, row.venue)} after fee)</div>`
+            : ''}
+        </div>
+        <div class="odd no">
+          <div class="label">NO / DOWN</div>
+          <div class="value">${cents(row.no_price, row.venue)}</div>
+          ${row.effective_no_price != null
+            ? `<div class="after-fee">(${cents(row.effective_no_price, row.venue)} after fee)</div>`
+            : ''}
+        </div>
+      </div>
+      ${modelHtml(row)}
+      <div class="meta">
+        <span>remaining: ${row.seconds_remaining == null ? '—' : Math.round(row.seconds_remaining) + 's'}</span>
+        <span>source: ${row.price_source || '—'}</span>
+        ${row.yes_ask_size != null ? `<span>YES size: ${Number(row.yes_ask_size).toFixed(0)}</span>` : ''}
+        ${row.no_ask_size != null ? `<span>NO size: ${Number(row.no_ask_size).toFixed(0)}</span>` : ''}
+        ${row.url ? `<a href="${row.url}" target="_blank">open exact market ↗</a>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderList(id, rows) {
+  const el = document.getElementById(id);
+  if (!rows || !rows.length) {
+    el.innerHTML = '<div class="empty">No active contract found</div>';
+    return;
+  }
+  el.innerHTML = rows.map(contractHtml).join('');
+}
+
+async function refresh() {
+  try {
+    const response = await fetch('/data');
+    const data = await response.json();
+
+    const errorMessages = [];
+    if (data.status === 'error') errorMessages.push('Scanner error');
+    for (const [venue, message] of Object.entries(data.errors || {})) {
+      if (message) errorMessages.push(`${venue}: ${message}`);
+    }
+
+    let messagesHtml = errorMessages.length
+      ? `<div class="error">${errorMessages.join('<br>')}</div>`
+      : '';
+    if (data.model_warning && data.model) {
+      messagesHtml += `<div class="warning">Model refresh warning: ${data.model_warning}. Using last successful model state.</div>`;
+    }
+    document.getElementById('errors').innerHTML = messagesHtml;
+
+    if (data.model) {
+      document.getElementById('model-summary').innerHTML =
+        `<span>BTC: ${money(data.model.current_price)}</span>` +
+        `<span>source: ${data.model.price_source}</span>` +`<span>bar interval: ${data.model.bar_interval_s}s</span>` +
+        `<span>mean: ${data.model.mean_window_s}s</span>` +
+        `<span>vol: ${data.model.vol_window_s}s</span>` +
+        `<span>tail df: ${data.model.tail_df}</span>` +
+        `<span>minimum net edge: ${(data.model.min_net_edge*100).toFixed(1)}¢</span>` +
+        `<span>model age: ${Number(data.model.cache_age_seconds || 0).toFixed(0)}s</span>` +
+        `<span>live BTC age: ${data.model.live_btc_age_seconds == null ? '—' : Number(data.model.live_btc_age_seconds).toFixed(1)+'s'}</span>` +
+        `<span>fee multiplier: ${data.model.fee_multiplier}</span>`;
+    } else {
+      document.getElementById('model-summary').textContent = 'Probability model unavailable';
+    }
+
+    renderList('polymarket', data.polymarket);
+    renderList('kalshi', data.kalshi);
+
+    document.getElementById('updated').textContent =
+      data.scanned_at ? 'updated ' + new Date(data.scanned_at).toLocaleTimeString() : 'starting…';
+  } catch (error) {
+    document.getElementById('errors').innerHTML =
+      `<div class="error">Fetch error: ${error.message}</div>`;
+  }
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

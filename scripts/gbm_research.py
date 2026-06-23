@@ -23,6 +23,7 @@ DEFAULT_TAIL_DF = [3, 5, 8, 12, 30]
 DEFAULT_CHECKPOINTS_SECONDS = list(range(300, 0, -1))
 DEFAULT_BACKFILL_START = datetime(2026, 4, 13, 19, tzinfo=UTC)
 POLYMARKET_CRYPTO_FEE_RATE = 0.07
+KALSHI_FEE_PER_CONTRACT = 0.07  # flat taker fee per contract (not price-dependent)
 CANONICAL_CONTRACT_COLUMNS = {
     "market_slug",
     "condition_id",
@@ -765,6 +766,17 @@ def polymarket_fee(price: float | pd.Series, *, share_count: float = 1.0, fee_ra
     return share_count * fee_rate * price * (1 - price)
 
 
+def kalshi_fee(price: float | pd.Series, *, share_count: float = 1.0, fee_per_contract: float = KALSHI_FEE_PER_CONTRACT) -> float | pd.Series:
+    """Kalshi charges a flat fee per contract, independent of price.
+
+    Accepts price for API symmetry with polymarket_fee() but does not use it.
+    Pass this as fee_fn to simulated_backtest_trades() for Kalshi predictions.
+    """
+    if isinstance(price, pd.Series):
+        return pd.Series([share_count * fee_per_contract] * len(price), index=price.index, dtype=float)
+    return float(share_count * fee_per_contract)
+
+
 def _validate_min_edge(min_edge: float) -> None:
     if min_edge < 0 or min_edge > 1:
         raise ValueError("min_edge must be between 0 and 1")
@@ -784,6 +796,7 @@ def _side_trades(
     fee_rate: float,
     share_count: float,
     label_col: str,
+    fee_fn: Any = None,
 ) -> pd.DataFrame:
     if side == "up":
         probability_col = "prob_up"
@@ -804,7 +817,7 @@ def _side_trades(
         frame["edge"] = pd.to_numeric(frame[edge_col], errors="coerce")
     else:
         frame["edge"] = frame["probability"] - frame["market_price"]
-    frame["fee"] = polymarket_fee(frame["market_price"], share_count=share_count, fee_rate=fee_rate)
+    frame["fee"] = (fee_fn if fee_fn is not None else polymarket_fee)(frame["market_price"], share_count=share_count)
     frame["realized"] = realized.loc[frame.index].to_numpy()
     frame = frame.dropna(subset=["probability", "market_price", "edge", "fee"])
     frame = frame[(frame["market_price"] >= 0) & (frame["market_price"] <= 1)]
@@ -830,6 +843,7 @@ def simulated_backtest_trades(
     fee_rate: float = POLYMARKET_CRYPTO_FEE_RATE,
     share_count: float = 1.0,
     label_col: str = "realized_up",
+    fee_fn: Any = None,
 ) -> pd.DataFrame:
     _validate_min_edge(min_edge)
     _validate_min_probability(min_probability)
@@ -846,6 +860,7 @@ def simulated_backtest_trades(
                 fee_rate=fee_rate,
                 share_count=share_count,
                 label_col=label_col,
+                fee_fn=fee_fn,
             ),
             _side_trades(
                 predictions,
@@ -855,6 +870,7 @@ def simulated_backtest_trades(
                 fee_rate=fee_rate,
                 share_count=share_count,
                 label_col=label_col,
+                fee_fn=fee_fn,
             ),
         ],
         ignore_index=True,
